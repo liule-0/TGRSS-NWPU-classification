@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NWPU-RESISC45 遥感场景分类系统</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d29922;
+    --red: #f85149;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 20px; font-weight: 600; color: var(--accent); }
+  header span { font-size: 13px; color: #8b949e; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 20px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 15px; margin-bottom: 12px; color: var(--accent); }
+
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .col { flex: 1; min-width: 280px; }
+
+  /* Upload */
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius: 8px;
+    padding: 32px; text-align: center; cursor: pointer;
+    transition: border-color .2s; background: #0d1117;
+  }
+  .upload-zone:hover, .upload-zone.dragover { border-color: var(--accent); }
+  .upload-zone p { font-size: 14px; color: #8b949e; margin-top: 8px; }
+  .upload-zone img { max-width: 100%; max-height: 300px; border-radius: 4px; }
+
+  /* Select */
+  select {
+    width: 100%; padding: 8px 12px; border-radius: 6px;
+    border: 1px solid var(--border); background: #0d1117;
+    color: var(--text); font-size: 14px; margin-bottom: 12px;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 20px; border-radius: 6px; border: none;
+    font-size: 14px; font-weight: 500; cursor: pointer;
+    transition: opacity .15s;
+  }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-success { background: var(--green); color: #fff; }
+
+  /* Results */
+  .prediction {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 12px; border-radius: 6px; margin-bottom: 6px;
+    background: #0d1117; border: 1px solid var(--border);
+  }
+  .prediction .label { font-size: 14px; }
+  .prediction .prob { font-size: 14px; font-weight: 600; min-width: 48px; text-align: right; }
+  .bar-bg { height: 4px; border-radius: 2px; background: #21262d; margin-top: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 2px; transition: width .4s; }
+  .top-1 .bar-fill { background: var(--green); }
+  .top-2 .bar-fill { background: var(--accent); }
+  .top-3 .bar-fill { background: var(--orange); }
+  .top-oth .bar-fill { background: #484f58; }
+
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .info-item {
+    background: #0d1117; border: 1px solid var(--border);
+    border-radius: 6px; padding: 12px; text-align: center;
+  }
+  .info-item .val { font-size: 20px; font-weight: 700; color: var(--accent); }
+  .info-item .lbl { font-size: 12px; color: #8b949e; margin-top: 2px; }
+
+  /* Compare table */
+  .cmp-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .cmp-table th, .cmp-table td {
+    padding: 8px 12px; text-align: center; border: 1px solid var(--border);
+  }
+  .cmp-table th { background: #0d1117; color: #8b949e; font-weight: 500; }
+  .cmp-table .best { color: var(--green); font-weight: 700; }
+
+  .spinner {
+    display: inline-block; width: 16px; height: 16px;
+    border: 2px solid rgba(255,255,255,.3); border-top-color: #fff;
+    border-radius: 50%; animation: spin .6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+  input[type="file"] {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); border: 0;
+  }
+  .mt-12 { margin-top: 12px; }
+  .text-center { text-align: center; }
+  .text-muted { color: #8b949e; font-size: 13px; }
+  .upload-error { color: var(--red); font-size: 13px; margin-top: 8px; display: none; }
+  .upload-success { color: var(--green); font-size: 13px; margin-top: 8px; display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🛰️ 遥感图像分类系统</h1>
+    <span>NWPU-RESISC45 数据集 · 4模型推理</span>
+  </header>
+
+  <div class="row">
+    <!-- 左：上传 + 设置 -->
+    <div class="col">
+      <div class="card">
+        <h2>📷 上传图像</h2>
+        <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+          <img id="preview" class="hidden" alt="预览">
+          <p id="dropText">点击或拖拽图像到这里</p>
+        </div>
+        <div class="upload-error" id="uploadError"></div>
+        <div class="upload-success" id="uploadSuccess"></div>
+        <input type="file" id="fileInput" accept="image/*">
+      </div>
+
+      <div class="card">
+        <h2>⚙️ 设置</h2>
+        <label class="text-muted" style="display:block;margin-bottom:4px;">模型选择</label>
+        <select id="modelSelect">
+          <option value="CustomCNN">CustomCNN (预训练 ResNet18)</option>
+          <option value="VisionTransformer">VisionTransformer (预训练 ViT-B/16)</option>
+          <option value="CNN+CBAM">CNN+CBAM (混合注意力架构)</option>
+          <option value="CNN+LSTM">CNN+LSTM (卷积+循环网络)</option>
+        </select>
+        <button class="btn btn-primary" id="predictBtn" disabled onclick="predict()">
+          🔍 开始预测
+        </button>
+        <button class="btn btn-success mt-12" id="compareBtn" disabled onclick="predictCompare()" style="width:100%">
+          🔄 四模型对比
+        </button>
+      </div>
+    </div>
+
+    <!-- 右：结果 -->
+    <div class="col">
+      <div class="card">
+        <h2>📊 预测结果</h2>
+        <div id="resultArea">
+          <p class="text-muted text-center" style="padding:32px 0">上传图像后点击预测</p>
+        </div>
+        <div id="loading" class="hidden text-center mt-12">
+          <span class="spinner"></span> <span class="text-muted">推理中…</span>
+        </div>
+      </div>
+
+      <div class="card" id="compareCard">
+        <h2>📋 模型对比</h2>
+        <div id="compareArea">
+          <p class="text-muted text-center" style="padding:32px 0">点击"双模型对比"查看</p>
+        </div>
+        <div id="compareLoading" class="hidden text-center mt-12">
+          <span class="spinner"></span> <span class="text-muted">双模型推理中…</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var CLASS_NAMES = {{ classes|tojson if classes is defined else '[]' }};
+var CLASS_NAMES_CN = {{ classes_cn|tojson if classes_cn is defined else '[]' }};
+var CLASS_MAP = {};
+for (var i = 0; i < CLASS_NAMES.length; i++) {
+  CLASS_MAP[CLASS_NAMES[i]] = CLASS_NAMES_CN[i] || CLASS_NAMES[i];
+}
+
+// ── 拖拽上传 ────────────────────────────────────────────────
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const preview = document.getElementById('preview');
+const dropText = document.getElementById('dropText');
+const predictBtn = document.getElementById('predictBtn');
+const compareBtn = document.getElementById('compareBtn');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('dragover'); handleFile(e.dataTransfer.files[0]); });
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+function showUploadFeedback(el, msg) {
+  document.getElementById('uploadError').style.display = 'none';
+  document.getElementById('uploadSuccess').style.display = 'none';
+  if (el && msg) { el.textContent = msg; el.style.display = 'block'; }
+}
+
+function handleFile(file) {
+  showUploadFeedback();
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    showUploadFeedback(document.getElementById('uploadError'), '请选择图片文件（JPG/PNG/BMP）');
+    return;
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    showUploadFeedback(document.getElementById('uploadError'), '图片不能超过 20MB');
+    return;
+  }
+  window._selectedFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    preview.src = e.target.result; preview.classList.remove('hidden');
+    dropText.textContent = file.name;
+    predictBtn.disabled = false; compareBtn.disabled = false;
+    showUploadFeedback(document.getElementById('uploadSuccess'), '已加载: ' + file.name);
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── 单模型预测 ──────────────────────────────────────────────
+async function predict() {
+  if (!window._selectedFile) return;
+  const loading = document.getElementById('loading');
+  const resultArea = document.getElementById('resultArea');
+  loading.classList.remove('hidden');
+  resultArea.innerHTML = '';
+
+  const formData = new FormData();
+  formData.append('image', window._selectedFile);
+  formData.append('model', document.getElementById('modelSelect').value);
+
+  try {
+    const res = await fetch('/api/predict', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (data.error) { resultArea.innerHTML = `<p style="color:var(--red)">${data.error}</p>`; return; }
+    renderResult(resultArea, data);
+  } catch (e) {
+    resultArea.innerHTML = `<p style="color:var(--red)">请求失败: ${e.message}</p>`;
+  } finally {
+    loading.classList.add('hidden');
+  }
+}
+
+function renderResult(el, data) {
+  // 单标签分类结果
+  const predicted = data.predicted_class ? [data.predicted_class] : [];
+  const top5 = data.top5 || [];
+  
+  let html = `<div class="info-grid">`;
+  html += `<div class="info-item"><div class="val">${predicted.length > 0 ? predicted[0].class_name_cn : '-'}</div><div class="lbl">预测类别</div></div>`;
+  html += `<div class="info-item"><div class="val" style="font-size:14px">${data.model}</div><div class="lbl">模型</div></div>`;
+  html += `<div class="info-item"><div class="val" style="font-size:14px">${data.inference_time_ms}ms</div><div class="lbl">推理耗时</div></div>`;
+  html += `</div>`;
+
+  if (predicted.length > 0) {
+    html += `<h3 style="font-size:14px;color:var(--green);margin:12px 0 8px">✅ 预测结果</h3>`;
+    predicted.forEach((item, i) => {
+      const pct = (item.probability * 100).toFixed(1);
+      const cls = i === 0 ? 'top-1' : 'top-oth';
+      const cn = CLASS_MAP[item.class_name] || item.class_name;
+      html += `<div class="prediction ${cls}">
+        <span class="label">${cn} <span style="font-size:11px;color:#8b949e">(${item.class_name})</span></span>
+        <span class="prob">${pct}%</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>`;
+    });
+  }
+
+  html += `<hr style="border-color:var(--border);margin:12px 0"><h3 style="font-size:13px;color:#8b949e;margin-bottom:8px">📊 全部类别概率排名</h3>`;
+  top5.forEach((item, i) => {
+    const cls = i === 0 ? 'top-1' : i === 1 ? 'top-2' : i === 2 ? 'top-3' : 'top-oth';
+    const pct = (item.probability * 100).toFixed(1);
+    const cn = CLASS_MAP[item.class_name] || item.class_name;
+    html += `<div class="prediction ${cls}">
+      <span class="label">${i+1}. ${cn} <span style="font-size:11px;color:#8b949e">(${item.class_name})</span></span>
+      <span class="prob">${pct}%</span>
+    </div>
+    <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>`;
+  });
+  el.innerHTML = html;
+}
+
+// ── 双模型对比 ──────────────────────────────────────────────
+async function predictCompare() {
+  if (!window._selectedFile) return;
+  const loading = document.getElementById('compareLoading');
+  const area = document.getElementById('compareArea');
+  loading.classList.remove('hidden');
+  area.innerHTML = '';
+
+  const formData = new FormData();
+  formData.append('image', window._selectedFile);
+
+  try {
+    const res = await fetch('/api/predict/compare', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (data.error) { area.innerHTML = `<p style="color:var(--red)">${data.error}</p>`; return; }
+    renderCompare(area, data.results);
+  } catch (e) {
+    area.innerHTML = `<p style="color:var(--red)">请求失败: ${e.message}</p>`;
+  } finally {
+    loading.classList.add('hidden');
+  }
+}
+
+function renderCompare(el, results) {
+  if (!results.length) { el.innerHTML = '<p class="text-muted text-center">无可用模型</p>'; return; }
+
+  let html = `<table class="cmp-table"><thead><tr>
+    <th>模型</th><th>预测类别</th><th>耗时</th><th>Top-3</th>
+  </tr></thead><tbody>`;
+  results.forEach(r => {
+    const predicted = r.predicted_class ? [r.predicted_class] : [];
+    const predStr = predicted.length > 0
+      ? predicted.map(t => {
+          const tcn = CLASS_MAP[t.class_name] || t.class_name;
+          return `${tcn}(${(t.probability*100).toFixed(0)}%)`;
+        }).join(', ')
+      : '未检测到';
+    const top3str = (r.top3 || []).map(t => {
+      const tcn = CLASS_MAP[t.class_name] || t.class_name;
+      return `${tcn}(${(t.probability*100).toFixed(0)}%)`;
+    }).join(', ');
+    html += `<tr>
+      <td>${r.model}</td>
+      <td style="color:var(--green)">${predStr}</td>
+      <td>${r.time_ms}ms</td>
+      <td style="font-size:12px;color:#8b949e">${top3str}</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  el.innerHTML = html;
+}
+</script>
+</body>
+</html>
